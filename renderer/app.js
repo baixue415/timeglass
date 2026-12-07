@@ -737,6 +737,7 @@ async function renderSettings() {
         <div class="setrow"><span class="lab">开机自动启动<div class="d">启动后静默驻留托盘</div></span><span class="ctl">${sw(a.autostart, 'app.autostart')}</span></div>
         <div class="setrow"><span class="lab">启动时静默到托盘</span><span class="ctl">${sw(a.silentToTray, 'app.silentToTray')}</span></div>
         <div class="setrow"><span class="lab">关闭按钮最小化到托盘<div class="d">关闭 = 后台常驻</div></span><span class="ctl">${sw(a.minimizeToTray, 'app.minimizeToTray')}</span></div>
+        <div class="setrow"><span class="lab">轻量模式<div class="d">关闭主界面即释放界面内存（约省 400MB），后台继续截图；托盘浮窗闲置自动释放。关窗后重开会回到时间轴首页</div></span><span class="ctl">${sw(a.lightMode, 'app.lightMode')}</span></div>
         <div class="setrow"><span class="lab">暂停/恢复热键</span><span class="ctl"><input class="input" id="in-hotkey" value="${esc(a.hotkey)}" style="width:170px" readonly><button class="btn" id="btn-hotkey">切换为 Ctrl+Alt+S</button></span></div>
       </div>
       <div class="card" data-name="隐私与暂停">

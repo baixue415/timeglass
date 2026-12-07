@@ -52,7 +52,7 @@ function createWindow() {
     minWidth: 1080,
     minHeight: 680,
     frame: false,
-    show: !gotHiddenFlag && !store.getSettings().app.silentToTray,
+    show: !store.getSettings().app.silentToTray,
     backgroundColor: '#00000000',
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -73,7 +73,14 @@ function createWindow() {
     const st = store.getSettings();
     if (!quitting && st.app.minimizeToTray) {
       e.preventDefault();
-      win.hide();
+      if (st.app.lightMode) {
+        // 轻量模式：关窗即销毁渲染进程（调度/钩子全在主进程，不受影响）。
+        // 点托盘「打开主界面」时 showMain 会重建。
+        if (win && !win.isDestroyed()) win.destroy();
+        win = null;
+      } else {
+        win.hide(); // 保留原行为：隐藏秒回原状态
+      }
     }
   });
 }
@@ -108,6 +115,7 @@ function toggleTrayPanel() {
   }
 }
 function showTrayPanel() {
+  if (trayWinTimer) { clearTimeout(trayWinTimer); trayWinTimer = null; } // 取消闲置销毁
   if (!trayWin || trayWin.isDestroyed()) {
     const cursor = screen.getCursorScreenPoint();
     const display = screen.getDisplayNearestPoint(cursor);
@@ -124,10 +132,26 @@ function showTrayPanel() {
       }
     });
     trayWin.loadFile(path.join(__dirname, 'tray.html'));
-    trayWin.on('blur', () => { if (trayWin && !trayWin.isDestroyed()) trayWin.hide(); });
+    trayWin.on('blur', () => {
+      if (trayWin && !trayWin.isDestroyed()) trayWin.hide();
+      if (store.getSettings().app.lightMode) scheduleTrayWinDispose(); // 轻量模式：闲置销毁浮窗渲染进程
+    });
   }
   trayWin.show();
   trayWin.focus();
+}
+
+/* 托盘浮窗闲置销毁：15 秒无交互后释放渲染进程（重建由 showTrayPanel 兜底，约 1 秒） */
+let trayWinTimer = null;
+function scheduleTrayWinDispose() {
+  if (trayWinTimer) clearTimeout(trayWinTimer);
+  trayWinTimer = setTimeout(() => {
+    trayWinTimer = null;
+    if (trayWin && !trayWin.isDestroyed() && !trayWin.isVisible()) {
+      trayWin.destroy();
+      trayWin = null;
+    }
+  }, 15000);
 }
 
 function showMain() {
@@ -327,15 +351,15 @@ ipcMain.handle('shell:openPath', (e, p) => shell.openPath(safeShotPath(p) || '')
 ipcMain.handle('shell:showInFolder', (e, p) => { const q = safeShotPath(p); if (q) shell.showItemInFolder(q); return true; });
 
 ipcMain.handle('dialog:pickVideo', async () => {
-  const r = await dialog.showOpenDialog(win, { filters: [{ name: '视频', extensions: ['mp4', 'mkv', 'mov', 'avi', 'webm', 'flv', 'ts', 'wmv'] }], properties: ['openFile'] });
+  const r = await dialog.showOpenDialog(win && !win.isDestroyed() ? win : undefined, { filters: [{ name: '视频', extensions: ['mp4', 'mkv', 'mov', 'avi', 'webm', 'flv', 'ts', 'wmv'] }], properties: ['openFile'] });
   return r.canceled ? null : r.filePaths[0];
 });
 ipcMain.handle('dialog:pickStorageDir', async () => {
-  const r = await dialog.showOpenDialog(win, { properties: ['openDirectory'] });
+  const r = await dialog.showOpenDialog(win && !win.isDestroyed() ? win : undefined, { properties: ['openDirectory'] });
   return r.canceled ? null : r.filePaths[0];
 });
 ipcMain.handle('dialog:pickWallpaper', async () => {
-  const r = await dialog.showOpenDialog(win, { filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp'] }], properties: ['openFile'] });
+  const r = await dialog.showOpenDialog(win && !win.isDestroyed() ? win : undefined, { filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'webp', 'bmp'] }], properties: ['openFile'] });
   if (r.canceled || !r.filePaths[0]) return null;
   try {
     const b = fs.readFileSync(r.filePaths[0]);
@@ -396,7 +420,9 @@ function checkIdle() {
 }
 
 app.whenReady().then(() => {
-  createWindow();
+  // 后台轻量常驻：--hidden（开机自启）或「静默启动到托盘」时不建主窗，
+  // 只留托盘与后台调度；点托盘「打开主界面」时 showMain 按需重建。
+  if (!gotHiddenFlag && !store.getSettings().app.silentToTray) createWindow();
   createTray();
   auditIpcChannels();
 
